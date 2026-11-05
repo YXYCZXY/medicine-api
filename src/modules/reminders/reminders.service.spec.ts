@@ -92,6 +92,16 @@ describe('RemindersService', () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it('同组提醒关键词任选，日期条件独立生效', async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const searchable = new RemindersService({ health_reminders: { findMany } } as unknown as PrismaService, { getUserId: () => USER } as UserContextService);
+    await searchable.search([['测血压', '血压测量']], '2026-10-23', '2026-10-23', 7);
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.AND).toHaveLength(1);
+    expect(where.AND[0].OR).toContainEqual({ title: { contains: '血压测量', mode: 'insensitive' } });
+    expect(where.OR).toHaveLength(3);
+  });
+
   function medication() {
     const row = {
       ...createRow(),

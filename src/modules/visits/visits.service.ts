@@ -573,6 +573,50 @@ export class VisitsService {
     return this.loadDetail(this.prisma, this.getUserId(), id);
   }
 
+  /** 按真实症状、医院及日期筛选有限就诊证据，不默认读取完整历史。 */
+  async search(termGroups: string[][], from: string | null, to: string | null, limit: number): Promise<VisitSummaryResponse[]> {
+    const records = await this.prisma.visit_records.findMany({
+      where: {
+        user_id: this.getUserId(),
+        ...(from && to ? { visit_date: { gte: toDateOnlyUtc(from), lte: toDateOnlyUtc(to) } } : {}),
+        ...(termGroups.length ? { AND: termGroups.map((group) => ({ OR: group.flatMap((term) => [
+          { hospital_name: { contains: term, mode: 'insensitive' as const } },
+          { diagnosis: { contains: term, mode: 'insensitive' as const } },
+          { symptom_tags: { has: term } },
+          { symptom_note: { contains: term, mode: 'insensitive' as const } },
+          { department: { contains: term, mode: 'insensitive' as const } },
+          { doctor_name: { contains: term, mode: 'insensitive' as const } },
+          { visit_medicines: { some: { name: { contains: term, mode: 'insensitive' as const } } } },
+        ]) })) } : {}),
+      },
+      select: VISIT_SUMMARY_SELECT,
+      orderBy: [{ visit_date: 'desc' }, { created_at: 'desc' }, { id: 'desc' }],
+      take: limit,
+    });
+    return records.map(toVisitSummaryResponse);
+  }
+
+  /** 只在当前用户的初诊中按明确字段定位关联目标。 */
+  async searchInitial(reference: { hospitalName?: string; symptom?: string; from?: string; to?: string }, limit: number): Promise<VisitSummaryResponse[]> {
+    const records = await this.prisma.visit_records.findMany({
+      where: {
+        user_id: this.getUserId(),
+        initial_visit_id: null,
+        ...(reference.from && reference.to ? { visit_date: { gte: toDateOnlyUtc(reference.from), lte: toDateOnlyUtc(reference.to) } } : {}),
+        ...(reference.hospitalName ? { hospital_name: { contains: reference.hospitalName, mode: 'insensitive' as const } } : {}),
+        ...(reference.symptom ? { OR: [
+          { diagnosis: { contains: reference.symptom, mode: 'insensitive' as const } },
+          { symptom_tags: { has: reference.symptom } },
+          { symptom_note: { contains: reference.symptom, mode: 'insensitive' as const } },
+        ] } : {}),
+      },
+      select: VISIT_SUMMARY_SELECT,
+      orderBy: [{ visit_date: 'desc' }, { created_at: 'desc' }, { id: 'desc' }],
+      take: limit,
+    });
+    return records.map(toVisitSummaryResponse);
+  }
+
   async create(dto: CreateVisitDto): Promise<VisitDetailResponse> {
     const userId = this.getUserId();
 

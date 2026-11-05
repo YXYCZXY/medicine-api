@@ -4,6 +4,7 @@ import { MedicinesController } from './medicines.controller.js';
 
 @Module({
   providers: [MedicinesService],
+  exports: [MedicinesService],
   controllers: [MedicinesController]
 })
 export class MedicinesModule {}

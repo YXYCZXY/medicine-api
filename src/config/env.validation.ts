@@ -19,6 +19,16 @@ export function validateEnv(
     }
   }
 
+  if (config.DEV_SKIP_AUTH === 'true') {
+    if (config.NODE_ENV === 'production') {
+      errors.push('production 环境禁止开启 DEV_SKIP_AUTH');
+    }
+    const devUserId = config.DEV_USER_ID;
+    if (typeof devUserId !== 'string' || devUserId.trim() === '') {
+      errors.push('开启 DEV_SKIP_AUTH 时 DEV_USER_ID 必填');
+    }
+  }
+
   if (errors.length > 0) {
     throw new Error(`环境变量配置错误：${errors.join('；')}`);
   }

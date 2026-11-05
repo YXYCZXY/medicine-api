@@ -97,6 +97,29 @@ describe('VisitsService', () => {
     );
   });
 
+  it('按日期、医院和初诊标识定位关联记录', async () => {
+    prisma.visit_records.findMany.mockResolvedValue([]);
+    await service.searchInitial({ from: '2026-11-01', to: '2026-11-01', hospitalName: '市医院' }, 2);
+    expect(prisma.visit_records.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        user_id: USER_ID,
+        initial_visit_id: null,
+        visit_date: { gte: new Date('2026-11-01T00:00:00.000Z'), lte: new Date('2026-11-01T00:00:00.000Z') },
+        hospital_name: { contains: '市医院', mode: 'insensitive' },
+      }),
+      take: 2,
+    }));
+  });
+
+  it('症状同义词在一组内任选，不同条件仍同时满足', async () => {
+    prisma.visit_records.findMany.mockResolvedValue([]);
+    await service.search([['腹泻', '拉肚子'], ['市医院']], null, null, 7);
+    const groups = prisma.visit_records.findMany.mock.calls[0][0].where.AND;
+    expect(groups).toHaveLength(2);
+    expect(groups[0].OR).toContainEqual({ symptom_tags: { has: '拉肚子' } });
+    expect(groups[1].OR).toContainEqual({ hospital_name: { contains: '市医院', mode: 'insensitive' } });
+  });
+
   describe('findOne', () => {
     it('不存在时返回 404', async () => {
       prisma.visit_records.findFirst.mockResolvedValue(null);

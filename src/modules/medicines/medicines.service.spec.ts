@@ -63,6 +63,15 @@ describe('MedicinesService', () => {
     );
   });
 
+  it('同义词在组内任选，位置名称映射为实际存储 ID', async () => {
+    prisma.medicine_items.findMany.mockResolvedValue([]);
+    await service.search([['发烧', '退热'], ['冰箱']], 'all', '2026-11-04', 7);
+    const where = prisma.medicine_items.findMany.mock.calls[0][0].where;
+    expect(where.AND).toHaveLength(2);
+    expect(where.AND[0].OR).toContainEqual({ efficacy: { has: '退热' } });
+    expect(where.AND[1].OR).toContainEqual({ location: { contains: 'fridge', mode: 'insensitive' } });
+  });
+
   describe('findCategories', () => {
     it('按 sort_order 排序并输出 sortOrder', async () => {
       prisma.medicine_categories.findMany.mockResolvedValue([

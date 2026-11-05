@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 
 import { UserContextService } from '../auth/user-context.service.js';
+import { medicineLocationId } from './medicine-locations.js';
 
 import { PrismaService } from '../../database/prisma/prisma.service.js';
 
@@ -88,6 +89,29 @@ export class MedicinesService {
       },
     });
 
+    return items.map(toMedicineResponse);
+  }
+
+  /** AI 检索在数据库内限量筛选，避免将整个药箱送入模型。 */
+  async search(termGroups: string[][], expiry: 'all' | 'expired' | 'expiring', today: string, limit: number): Promise<MedicineResponse[]> {
+    const lastDay = new Date(`${today}T00:00:00Z`);
+    lastDay.setUTCDate(lastDay.getUTCDate() + 6);
+    const items = await this.prisma.medicine_items.findMany({
+      where: {
+        user_id: this.getUserId(),
+        ...(termGroups.length ? { AND: termGroups.map((group) => ({ OR: group.flatMap((term) => [
+          { name: { contains: term, mode: 'insensitive' as const } },
+          { efficacy: { has: term } },
+          { location: { contains: medicineLocationId(term) ?? term, mode: 'insensitive' as const } },
+          { medicine_categories: { name: { contains: term, mode: 'insensitive' as const } } },
+        ]) })) } : {}),
+        ...(expiry === 'expired' ? { expiration_date: { lt: new Date(`${today}T00:00:00Z`) } } : {}),
+        ...(expiry === 'expiring' ? { expiration_date: { gte: new Date(`${today}T00:00:00Z`), lte: lastDay } } : {}),
+      },
+      select: MEDICINE_SELECT,
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+      take: limit,
+    });
     return items.map(toMedicineResponse);
   }
 

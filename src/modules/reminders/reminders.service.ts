@@ -83,7 +83,7 @@ export class RemindersService {
   }
 
   /** 校验合并后的类型、时间和药品组合，不为缺少的业务字段补默认值。 */
-  private validateFields(type: string, fields: ReminderFieldsDto): void {
+  validateFields(type: string, fields: ReminderFieldsDto): void {
     if (!fields.title) throw new BadRequestException('请填写提醒事项');
     if (!fields.frequency) throw new BadRequestException('请选择重复频次');
     if (type === 'visit') {
@@ -300,6 +300,38 @@ export class RemindersService {
     return this.prisma.$transaction((tx) =>
       this.loadResponse(tx, this.getUserId(), id, todayInBusinessTz()),
     );
+  }
+
+  /** 按指定执行日和关键词检索提醒，不读取打卡及血压等无关信息。 */
+  async search(termGroups: string[][], from: string | null, to: string | null, limit: number) {
+    let lastWeekday = to ? toDateOnlyUtc(to) : null;
+    if (lastWeekday?.getUTCDay() === 0) lastWeekday.setUTCDate(lastWeekday.getUTCDate() - 2);
+    else if (lastWeekday?.getUTCDay() === 6) lastWeekday.setUTCDate(lastWeekday.getUTCDate() - 1);
+    const rows = await this.prisma.health_reminders.findMany({
+      where: {
+        user_id: this.getUserId(),
+        ...(termGroups.length ? { AND: termGroups.map((group) => ({ OR: group.flatMap((term) => [
+          { title: { contains: term, mode: 'insensitive' as const } },
+          { medicine: { name: { contains: term, mode: 'insensitive' as const } } },
+        ]) })) } : {}),
+        ...(from && to ? { OR: [
+          { frequency: 'once', remind_date: { gte: toDateOnlyUtc(from), lte: toDateOnlyUtc(to) } },
+          { frequency: 'daily', starts_on: { lte: toDateOnlyUtc(to) } },
+          ...(lastWeekday && formatDateOnly(lastWeekday) >= from ? [{ frequency: 'weekdays', starts_on: { lte: lastWeekday } }] : []),
+        ] } : {}),
+      },
+      include: { medicine: true },
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+      take: limit,
+    });
+    return rows.map((row) => {
+      const effective = toDateOnlyUtc(from && from > formatDateOnly(row.starts_on) ? from : formatDateOnly(row.starts_on));
+      if (!from) effective.setTime(toDateOnlyUtc(todayInBusinessTz()).getTime());
+      if (row.frequency === 'weekdays' && effective.getUTCDay() === 6) effective.setUTCDate(effective.getUTCDate() + 2);
+      else if (row.frequency === 'weekdays' && effective.getUTCDay() === 0) effective.setUTCDate(effective.getUTCDate() + 1);
+      const response = toReminderResponse(row, null, formatDateOnly(effective));
+      return { id: response.id, type: response.type, title: response.title, note: response.note, frequency: response.frequency, date: response.date, time: response.time, startsOn: response.startsOn, recordBloodPressure: response.recordBloodPressure, medicine: response.medicine, version: response.version, occurrenceDate: response.occurrenceDate, createdAt: response.createdAt, updatedAt: response.updatedAt };
+    });
   }
 
   /** 同一事务创建提醒、药品快照及可选药箱记录。 */
